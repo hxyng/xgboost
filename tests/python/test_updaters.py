@@ -245,6 +245,31 @@ class TestTreeMethod:
             hist_result["train"]["rmse"], approx_result["train"]["rmse"]
         )
 
+    @pytest.mark.parametrize(
+        "pretrain",
+        [
+            {"subsample": 0.5},
+            {"objective": "reg:pseudohubererror"},
+        ],
+    )
+    def test_approx_const_hess_reuses_dmatrix(self, pretrain: Dict[str, Any]) -> None:
+        rng = np.random.default_rng(0)
+        X = rng.normal(size=(2000, 5))
+        y = X[:, 0] ** 2 + X[:, 1]
+        params = {
+            "tree_method": "approx",
+            "objective": "reg:squarederror",
+            "max_bin": 16,
+        }
+
+        fresh = xgb.DMatrix(X, y)
+        used = xgb.DMatrix(X, y)
+        xgb.train({**params, **pretrain}, used, num_boost_round=1)
+
+        pred_fresh = xgb.train(params, fresh, num_boost_round=10).predict(fresh)
+        pred_used = xgb.train(params, used, num_boost_round=10).predict(used)
+        np.testing.assert_allclose(pred_fresh, pred_used)
+
     @pytest.mark.parametrize("tree_method", ["hist", "approx"])
     def test_invalid_category(self, tree_method: str) -> None:
         run_invalid_category(tree_method, "cpu")

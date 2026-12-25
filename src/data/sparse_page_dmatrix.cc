@@ -169,7 +169,7 @@ BatchSet<GHistIndexMatrix> SparsePageDMatrix::GetGradientIndex(Context const *ct
     id = MakeCache(this, ".gradient_index.page", false, cache_prefix_, &cache_info_);
     LOG(INFO) << "Generating new Gradient Index.";
     // Use sorted sketch for approx.
-    auto sorted_sketch = param.regen;
+    auto sorted_sketch = param.sorted_sketch;
     auto cuts = common::SketchOnDMatrix(ctx, this, param.max_bin, sorted_sketch, param.hess);
     this->InitializeSparsePage(ctx);  // reset after use.
 

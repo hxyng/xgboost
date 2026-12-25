@@ -582,6 +582,7 @@ class GPUGlobalApproxMaker : public TreeUpdater {
     LOG(DEBUG) << "[GPU Approx]: Configure";
     auto used = UpdateAndGetUsedParameters(&hist_maker_param_, args);
     initialised_ = false;
+    initial_sketch_done_ = false;
 
     monitor_.Init(this->Name());
     return used;
@@ -591,6 +592,7 @@ class GPUGlobalApproxMaker : public TreeUpdater {
     auto const& config = get<Object const>(in);
     FromJson(config.at("hist_train_param"), &this->hist_maker_param_);
     initialised_ = false;
+    initial_sketch_done_ = false;
   }
   void SaveConfig(Json* p_out) const override {
     auto& out = *p_out;
@@ -619,6 +621,12 @@ class GPUGlobalApproxMaker : public TreeUpdater {
     info.feature_types.SetDevice(ctx_->Device());
 
     auto batch = ApproxBatch(*param, hess, *task_);
+    if (!initial_sketch_done_) {
+      // Constant-hessian objectives otherwise reuse a sketch left on this DMatrix
+      // by an earlier training, even when that sketch used different weights.
+      batch.regen = true;
+      initial_sketch_done_ = true;
+    }
     auto [cuts, dense_compressed] = InitBatchCuts(ctx_, p_fmat, batch);
     auto batch_ptr = p_fmat->BatchPtr();
     batch.regen = false;  // Regen only at the beginning of the iteration.
@@ -669,6 +677,7 @@ class GPUGlobalApproxMaker : public TreeUpdater {
 
  private:
   bool initialised_{false};
+  bool initial_sketch_done_{false};
 
   HistMakerTrainParam hist_maker_param_;
   dh::device_vector<float> hess_;

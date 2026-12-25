@@ -1,5 +1,5 @@
 /**
- * Copyright 2022-2023 XGBoost contributors
+ * Copyright 2022-2026, XGBoost contributors
  */
 #include <gtest/gtest.h>
 
@@ -96,6 +96,16 @@ TEST_F(RegenTest, Approx) {
   ASSERT_EQ(n, this->Iter());
 }
 
+TEST_F(RegenTest, ApproxReuseDMatrix) {
+  Context ctx;
+  // A later training on the same DMatrix must rebuild the sketch, even when the
+  // objective has a constant hessian and would otherwise keep the cached index.
+  auto n = this->TestTreeMethod<GHistIndexMatrix>(&ctx, "approx", "reg:squarederror", false);
+  ASSERT_EQ(n, 1);
+  n = this->TestTreeMethod<GHistIndexMatrix>(&ctx, "approx", "reg:squarederror", true);
+  ASSERT_EQ(n, 2);
+}
+
 TEST_F(RegenTest, Hist) {
   Context ctx;
   auto n = this->TestTreeMethod<GHistIndexMatrix>(&ctx, "hist", "reg:squarederror");
@@ -127,6 +137,14 @@ TEST_F(RegenTest, GpuApprox) {
 
   n = this->TestTreeMethod<EllpackPage>(&ctx, "approx", "reg:logistic", true);
   ASSERT_EQ(n, this->Iter() * 2);
+}
+
+TEST_F(RegenTest, GpuApproxReuseDMatrix) {
+  auto ctx = MakeCUDACtx(0);
+  auto n = this->TestTreeMethod<EllpackPage>(&ctx, "approx", "reg:squarederror", false);
+  ASSERT_EQ(n, 1);
+  n = this->TestTreeMethod<EllpackPage>(&ctx, "approx", "reg:squarederror", true);
+  ASSERT_EQ(n, 2);
 }
 
 TEST_F(RegenTest, GpuHist) {

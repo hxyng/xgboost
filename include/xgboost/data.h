@@ -258,6 +258,12 @@ struct BatchParam {
    */
   bool regen{false};
   /**
+   * @brief Whether to build cuts with the sorted sketch.  Approx uses this when the
+   *        hessian is not constant.  Kept separate from `regen` so a training can
+   *        rebuild a cached index without changing the sketch algorithm.
+   */
+  bool sorted_sketch{false};
+  /**
    * @brief Forbid regenerating the gradient index. Used for internal validation.
    */
   bool forbid_regen{false};
@@ -287,11 +293,11 @@ struct BatchParam {
   /**
    * @brief Used by the approx tree method.
    *
-   *   Get batch with sketch weighted by hessian.  The batch will be regenerated if the
-   *   span is changed, so caller should keep the span for each iteration.
+   *   Get batch with sketch weighted by hessian.  `regenerate` is true when the
+   *   hessian can change between iterations; the sorted sketch is used in that case.
    */
   BatchParam(bst_bin_t max_bin, common::Span<float const> hessian, bool regenerate)
-      : max_bin{max_bin}, hess{hessian}, regen{regenerate} {}
+      : max_bin{max_bin}, hess{hessian}, regen{regenerate}, sorted_sketch{regenerate} {}
 
   [[nodiscard]] bool ParamNotEqual(BatchParam const& other) const {
     // Check non-floating parameters.

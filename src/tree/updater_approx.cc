@@ -70,6 +70,8 @@ class GlobalApproxBuilder {
   size_t n_batches_{0};
   // Cache for histogram cuts.
   common::HistogramCuts feature_values_{0};
+  // Rebuild a cached index left by an earlier training on this DMatrix.
+  bool force_initial_regen_{false};
 
  public:
   void InitData(DMatrix *p_fmat, RegTree const *p_tree, common::Span<float> hess) {
@@ -79,8 +81,14 @@ class GlobalApproxBuilder {
     bst_bin_t n_total_bins = 0;
     partitioner_.clear();
     // Generating the GHistIndexMatrix is quite slow, is there a way to speed it up?
-    for (auto const &page :
-         p_fmat->GetBatches<GHistIndexMatrix>(ctx_, BatchSpec(*param_, hess, *task_))) {
+    auto batch_spec = BatchSpec(*param_, hess, *task_);
+    if (force_initial_regen_) {
+      // `regen` is otherwise false for objectives with a constant hessian, which
+      // would reuse a sketch built with different weights on this DMatrix.
+      batch_spec.regen = true;
+      force_initial_regen_ = false;
+    }
+    for (auto const &page : p_fmat->GetBatches<GHistIndexMatrix>(ctx_, batch_spec)) {
       if (n_total_bins == 0) {
         n_total_bins = page.cut.TotalBins();
         feature_values_ = page.cut;
@@ -150,14 +158,16 @@ class GlobalApproxBuilder {
   explicit GlobalApproxBuilder(TrainParam const *param, HistMakerTrainParam const *hist_param,
                                MetaInfo const &info, Context const *ctx,
                                std::shared_ptr<common::ColumnSampler> column_sampler,
-                               ObjInfo const *task, common::Monitor *monitor)
+                               ObjInfo const *task, common::Monitor *monitor,
+                               bool force_initial_regen)
       : param_{param},
         hist_param_{hist_param},
         col_sampler_{std::move(column_sampler)},
         evaluator_{ctx, param_, info, col_sampler_},
         ctx_{ctx},
         task_{task},
-        monitor_{monitor} {}
+        monitor_{monitor},
+        force_initial_regen_{force_initial_regen} {}
 
   void UpdateTree(DMatrix *p_fmat, std::vector<GradientPair> const &gpair, common::Span<float> hess,
                   RegTree *p_tree, HostDeviceVector<bst_node_t> *p_out_position) {
@@ -226,6 +236,7 @@ class GlobalApproxUpdater : public TreeUpdater {
   std::shared_ptr<common::ColumnSampler> column_sampler_;
   ObjInfo const *task_;
   HistMakerTrainParam hist_param_;
+  bool initial_sketch_done_{false};
 
  public:
   explicit GlobalApproxUpdater(Context const *ctx, ObjInfo const *task)
@@ -234,11 +245,13 @@ class GlobalApproxUpdater : public TreeUpdater {
   }
 
   std::set<std::string> Configure(Args const &args) override {
+    initial_sketch_done_ = false;
     return UpdateAndGetUsedParameters(&hist_param_, args);
   }
   void LoadConfig(Json const &in) override {
     auto const &config = get<Object const>(in);
     FromJson(config.at("hist_train_param"), &hist_param_);
+    initial_sketch_done_ = false;
   }
   void SaveConfig(Json *p_out) const override {
     auto &out = *p_out;
@@ -260,8 +273,11 @@ class GlobalApproxUpdater : public TreeUpdater {
               common::Span<HostDeviceVector<bst_node_t>> out_position,
               const std::vector<RegTree *> &trees) override {
     CHECK(hist_param_.GetInitialised());
+    bool force_initial_regen = !initial_sketch_done_;
+    initial_sketch_done_ = true;
     pimpl_ = std::make_unique<GlobalApproxBuilder>(param, &hist_param_, m->Info(), ctx_,
-                                                   column_sampler_, task_, &monitor_);
+                                                   column_sampler_, task_, &monitor_,
+                                                   force_initial_regen);
     auto gpair = in_gpair->Grad();
 
     linalg::Matrix<GradientPair> h_gpair;
